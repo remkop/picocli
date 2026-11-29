@@ -292,11 +292,17 @@ public abstract class AbstractCommandSpecProcessor extends AbstractProcessor {
         debugElement(superClass, "  super");
         result.withToString(typeElement.asType().toString());
 
-        Stack<TypeElement> hierarchy = buildTypeHierarchy(typeElement);
-        while (!hierarchy.isEmpty()) {
-            typeElement = hierarchy.pop();
-            updateCommandSpecFromCommandAnnotation(result, typeElement, context, roundEnv);
-            context.registerCommandType(result, typeElement); // FIXME: unnecessary?
+        // #2293 track the command type whose subcommands are being expanded, to detect cyclic subcommand hierarchies at compile time
+        expandingSubcommandTypes.add(typeElement.getQualifiedName().toString());
+        try {
+            Stack<TypeElement> hierarchy = buildTypeHierarchy(typeElement);
+            while (!hierarchy.isEmpty()) {
+                TypeElement hierarchyElement = hierarchy.pop();
+                updateCommandSpecFromCommandAnnotation(result, hierarchyElement, context, roundEnv);
+                context.registerCommandType(result, hierarchyElement); // FIXME: unnecessary?
+            }
+        } finally {
+            expandingSubcommandTypes.remove(expandingSubcommandTypes.size() - 1);
         }
     }
 
@@ -397,6 +403,10 @@ public abstract class AbstractCommandSpecProcessor extends AbstractProcessor {
         return result;
     }
 
+    //@since 4.7.8-SNAPSHOT Tracks the qualified names of the command types whose subcommands are currently
+    // being expanded (see updateCommandSpecFromTypeElement), to detect cyclic subcommand hierarchies (#2293)
+    private final List<String> expandingSubcommandTypes = new ArrayList<String>();
+
     private void registerSubcommands(List<AnnotationValue> typeMirrors,
                                      List<CommandSpec> result,
                                      Context context,
@@ -407,6 +417,22 @@ public abstract class AbstractCommandSpecProcessor extends AbstractProcessor {
                     typeMirror.getValue().toString().replace('$', '.'));
             logger.fine("Processing subcommand: " + subcommandElement);
 
+            // key on the resolved TypeElement's qualified name so both sides use the same name contract
+            String subcommandKey = subcommandElement instanceof TypeElement
+                    ? ((TypeElement) subcommandElement).getQualifiedName().toString()
+                    : typeMirror.getValue().toString();
+            int cycleStart = expandingSubcommandTypes.indexOf(subcommandKey);
+            if (cycleStart >= 0) {
+                StringBuilder path = new StringBuilder();
+                for (int i = cycleStart; i < expandingSubcommandTypes.size(); i++) {
+                    if (path.length() > 0) { path.append(" -> "); }
+                    path.append(expandingSubcommandTypes.get(i));
+                }
+                if (path.length() > 0) { path.append(" -> "); }
+                path.append(subcommandKey);
+                error(subcommandElement, "cyclic subcommand hierarchy: %s", path);
+                continue;
+            }
             if (isValidSubcommandHasNameAttribute(subcommandElement)) {
                 CommandSpec commandSpec = buildCommand(false, subcommandElement, context, roundEnv);
                 result.add(commandSpec);

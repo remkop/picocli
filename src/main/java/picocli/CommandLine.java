@@ -11913,14 +11913,32 @@ public class CommandLine {
                 });
             }
 
+            //@since 4.7.8-SNAPSHOT Tracks the classes whose subcommands are currently being expanded on this thread, to detect cyclic subcommand hierarchies (#2293)
+            private static final ThreadLocal<List<Class<?>>> EXPANDING_SUBCOMMANDS = new ThreadLocal<List<Class<?>>>() {
+                @Override protected List<Class<?>> initialValue() { return new ArrayList<Class<?>>(); }
+            };
+
             private static void initSubcommands(Command cmd, Class<?> cls, CommandSpec parent, IFactory factory, Set<Class<?>> hierarchy) {
                 if (cmd == null) { return; }
+                List<Class<?>> expanding = EXPANDING_SUBCOMMANDS.get();
+                expanding.add(cls);
+                try {
                 for (Class<?> sub : cmd.subcommands()) {
                     if (sub.equals(cls)) {
                         throw new InitializationException(cmd.name() + " (" + cls.getName() + ") cannot be a subcommand of itself");
                     }
                     if (hierarchy.contains(sub)) {
                         throw new InitializationException(cmd.name() + " (" + cls.getName() + ") has a subcommand (" + sub.getName() + ") that is a subclass of itself");
+                    }
+                    int cycleStart = expanding.indexOf(sub);
+                    if (cycleStart >= 0) { // #2293: indirect cycle like A -> B -> A would otherwise recurse until StackOverflowError
+                        StringBuilder path = new StringBuilder();
+                        for (int i = cycleStart; i < expanding.size(); i++) {
+                            if (path.length() > 0) { path.append(" -> "); }
+                            path.append(expanding.get(i).getName());
+                        }
+                        path.append(" -> ").append(sub.getName());
+                        throw new InitializationException("cyclic subcommand hierarchy: " + path);
                     }
                     try {
                         if (Help.class == sub) { throw new InitializationException(Help.class.getName() + " is not a valid subcommand. Did you mean " + HelpCommand.class.getName() + "?"); }
@@ -11936,6 +11954,10 @@ public class CommandLine {
                         throw new InitializationException("Could not instantiate and add subcommand " +
                                 sub.getName() + ": " + ex, ex);
                     }
+                }
+                } finally {
+                    expanding.remove(expanding.size() - 1);
+                    if (expanding.isEmpty()) { EXPANDING_SUBCOMMANDS.remove(); } // leave no per-thread state behind
                 }
             }
             private static void initMethodSubcommands(Class<?> cls, CommandSpec parent, IFactory factory) {
