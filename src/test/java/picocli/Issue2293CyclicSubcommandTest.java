@@ -90,7 +90,7 @@ public class Issue2293CyclicSubcommandTest {
             fail("Expected InitializationException");
         } catch (InitializationException expected) { }
         // the ThreadLocal expansion stack must be clean again: retrying the SAME cycle on the same
-
+        // thread fails with the identical message (not corrupted state), and an unrelated build works
         try {
             new CommandLine(new CycleA());
             fail("Expected InitializationException");
