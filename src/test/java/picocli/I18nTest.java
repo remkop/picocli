@@ -50,6 +50,23 @@ public class I18nTest {
     public final RestoreSystemProperties restore = new RestoreSystemProperties();
 
     @Test
+    public void testCaseInsensitiveOptionOrderWithTurkishLocale() {
+        class App {
+            @Option(names = "-j") boolean j;
+            @Option(names = "-I") boolean upper;
+            @Option(names = "-i") boolean lower;
+        }
+        Locale original = Locale.getDefault();
+        try {
+            Locale.setDefault(new Locale("tr", "TR"));
+            assertEquals(String.format("Usage: <main class> [-iIj]%n  -i%n  -I%n  -j%n"),
+                    new CommandLine(new App()).getUsageMessage(CommandLine.Help.Ansi.OFF));
+        } finally {
+            Locale.setDefault(original);
+        }
+    }
+
+    @Test
     public void testSuperclassWithResourceBundle() {
         String expected = String.format("" +
                 "This is my app. There are other apps like it but this one is mine.%n" +
