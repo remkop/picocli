@@ -6105,6 +6105,21 @@ public interface IVersionProvider {
 
 Version providers declared with the `versionProvider` attribute need to have a public no-argument constructor to be instantiated, unless a <<Custom Factory>> is installed to instantiate classes.
 
+For a JAR on the class path, a provider in a named package in the application's JAR can read its `Implementation-Version` manifest attribute without searching the manifests of dependencies:
+
+[source,java]
+----
+public class ManifestVersionProvider implements IVersionProvider {
+    public String[] getVersion() {
+        String version = ManifestVersionProvider.class.getPackage().getImplementationVersion();
+        return new String[] { "${COMMAND-FULL-NAME} version " + (version == null ? "unknown" : version) };
+    }
+}
+----
+
+The package version can be `null`, for example when running from class files or when the manifest omits the attribute.
+For a named module on the module path, use the module descriptor to obtain the module version instead.
+
 The GitHub project has a manifest file-based
 https://github.com/remkop/picocli/blob/main/picocli-examples/src/main/java/picocli/examples/VersionProviderDemo2.java[example]
 and a build-generated version properties file-based
