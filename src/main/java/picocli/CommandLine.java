@@ -239,8 +239,14 @@ public class CommandLine {
         if (commandSpec.modelTransformer != null) {
             commandSpec = commandSpec.modelTransformer.transform(commandSpec);
         }
-        for (CommandLine cmd : getSubcommands().values()) {
-            cmd.applyModelTransformations();
+        // A subcommand and its aliases refer to the same CommandLine.
+        Collection<CommandLine> children = getSubcommands().values();
+        if (children.isEmpty()) { return; }
+        Map<CommandLine, Boolean> seen = new IdentityHashMap<CommandLine, Boolean>(children.size());
+        for (CommandLine cmd : children) {
+            if (seen.put(cmd, Boolean.TRUE) == null) {
+                cmd.applyModelTransformations();
+            }
         }
     }
 

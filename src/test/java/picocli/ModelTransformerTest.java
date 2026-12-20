@@ -11,6 +11,27 @@ import static org.junit.Assert.*;
 
 public class ModelTransformerTest {
 
+    @Command(name = "parent", subcommands = AliasedChild.class)
+    static class Parent {}
+
+    @Command(name = "send", aliases = {"s", "dispatch"}, modelTransformer = AddCopies.class)
+    static class AliasedChild {}
+
+    static class AddCopies implements CommandLine.IModelTransformer {
+        public CommandLine.Model.CommandSpec transform(CommandLine.Model.CommandSpec spec) {
+            return spec.addOption(CommandLine.Model.OptionSpec.builder("--copies").type(int.class).build());
+        }
+    }
+
+    @Test
+    public void aliasedSubcommandIsTransformedOnce() {
+        CommandLine cli = new CommandLine(new Parent());
+        for (String name : new String[] {"send", "s", "dispatch"}) {
+            CommandLine.ParseResult child = cli.parseArgs(name, "--copies", "2").subcommand();
+            assertEquals(Integer.valueOf(2), child.matchedOptionValue("--copies", -1));
+        }
+    }
+
     @Command(name = "gen-manpage", description = "Generates man pages")
     static class GenerateManPageCommand implements Runnable {
         public void run() {}
