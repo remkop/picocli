@@ -184,6 +184,59 @@ public class NegatableOptionTest {
     }
 
     @Test
+    public void testNegatablePositiveNameWithDefaultTrue() {
+        // #2561: a negatable option declared with a positive name sets true
+        // in positive form and false in negative form, regardless of defaultValue
+        class App {
+            @Option(names = {"-s", "--simplify"}, negatable = true, defaultValue = "true") boolean simplify;
+            @Option(names = {"-X:+pos"}, negatable = true, defaultValue = "true") boolean pos;
+        }
+        App app = new App();
+        new CommandLine(app).parseArgs();
+        assertTrue(app.simplify);
+        assertTrue(app.pos);
+
+        app = new App();
+        new CommandLine(app).parseArgs("--simplify");
+        assertTrue(app.simplify);
+
+        app = new App();
+        new CommandLine(app).parseArgs("--no-simplify");
+        assertFalse(app.simplify);
+
+        app = new App();
+        new CommandLine(app).parseArgs("-s");
+        assertTrue(app.simplify);
+
+        app = new App();
+        new CommandLine(app).parseArgs("-X:+pos");
+        assertTrue(app.pos);
+
+        app = new App();
+        new CommandLine(app).parseArgs("-X:-pos");
+        assertFalse(app.pos);
+    }
+
+    @Test
+    public void testNegatablePositiveNameWithDefaultFalse() {
+        // #2561: same, with defaultValue=false
+        class App {
+            @Option(names = "--verbose", negatable = true, defaultValue = "false") boolean verbose;
+        }
+        App app = new App();
+        new CommandLine(app).parseArgs();
+        assertFalse(app.verbose);
+
+        app = new App();
+        new CommandLine(app).parseArgs("--verbose");
+        assertTrue(app.verbose);
+
+        app = new App();
+        new CommandLine(app).parseArgs("--no-verbose");
+        assertFalse(app.verbose);
+    }
+
+    @Test
     public void testNegatableDisallowedForNonBooleanOptions() {
         class App {
             @Option(names = "--a", negatable = true, description = "...") int a;

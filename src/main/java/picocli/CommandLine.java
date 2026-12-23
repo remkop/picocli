@@ -14243,6 +14243,38 @@ public class CommandLine {
             }
         }
 
+        /**
+         * Whether any of the option's declared names is itself a negative form
+         * (e.g. {@code --no-verbose} or {@code -X:-java1}), as opposed to a
+         * positive form ({@code --verbose} or {@code -X:+java1}).
+         * Only names the negatable option transformer actually transforms are
+         * considered; short options without a negative form are ignored.
+         */
+        private boolean hasNegativeDeclaredName(OptionSpec option) {
+            for (String name : option.names()) {
+                String negative = commandSpec.negatableOptionTransformer().makeNegative(name, commandSpec);
+                if (!name.equals(negative) && isNegativeOptionName(name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Whether the given option name uses one of the built-in negative conventions:
+         * a {@code --no-} prefix or a {@code :-} sign, as in {@code -X:-java1}. */
+        private boolean isNegativeOptionName(String name) {
+            if (name.startsWith("--") && name.length() > 5) {
+                String rest = name.substring(2, 5);
+                if (commandSpec.optionsCaseInsensitive()
+                        ? rest.equalsIgnoreCase("no-")
+                        : rest.equals("no-")) {
+                    return true;
+                }
+            }
+            int colon = name.indexOf(':');
+            return colon > 1 && colon + 1 < name.length() && name.charAt(colon + 1) == '-'
+                    && name.startsWith("-");
+        }
         private int applyValueToSingleValuedField(ArgSpec argSpec,
                                                   boolean negated,
                                                   LookBehind lookBehind,
@@ -14289,15 +14321,26 @@ public class CommandLine {
                         }
                         if (!parseResultBuilder.isInitializingDefaultValues) {
                             // don't process cmdline arg: it's okay to ignore value if not attached to option
-                            Boolean oppositeValue = commandSpec.parser().toggleBooleanFlags()
-                                ? (Boolean) argSpec.getValue() // #147 toggle existing boolean value
-                                : defaultValue; // #712 flip the default value
-                            if (oppositeValue == null) {
-                                oppositeValue = false;
-                            }
-                            actualValue = String.valueOf(!oppositeValue);
-                            if (argSpec.isOption() && ((OptionSpec) argSpec).negatable() && negated) {
-                                actualValue = String.valueOf(oppositeValue);
+                            if (argSpec.isOption() && ((OptionSpec) argSpec).negatable()
+                                    && empty(((OptionSpec) argSpec).fallbackValue())
+                                    && !hasNegativeDeclaredName((OptionSpec) argSpec)) {
+                                // #2561 A negatable option declared with a positive name
+                                // (e.g. --simplify) sets true in positive form and false
+                                // in negative form, regardless of its default value.
+                                // (Options declared with a negative name keep the
+                                // flip-the-default behavior below.)
+                                actualValue = String.valueOf(!negated);
+                            } else {
+                                Boolean oppositeValue = commandSpec.parser().toggleBooleanFlags()
+                                        ? (Boolean) argSpec.getValue() // #147 toggle existing boolean value
+                                        : defaultValue; // #712 flip the default value
+                                if (oppositeValue == null) {
+                                    oppositeValue = false;
+                                }
+                                actualValue = String.valueOf(!oppositeValue);
+                                if (argSpec.isOption() && ((OptionSpec) argSpec).negatable() && negated) {
+                                    actualValue = String.valueOf(oppositeValue);
+                                }
                             }
                         }
                         optionalValueExists = false;
