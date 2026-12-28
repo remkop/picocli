@@ -729,6 +729,10 @@ public class AutoComplete {
         StringBuilder buff = new StringBuilder(1024);
         String sub = functionName.equals("_picocli_" + commandName) ? "" : "sub";
         String previous_word = argOptionFields.isEmpty() ? "" : "  local prev_word=${COMP_WORDS[COMP_CWORD-1]}\n";
+        boolean multiValue = hasMultiValueOption(argOptionFields);
+        if (multiValue) {
+            previous_word = generateOptionContext(commandSpec, sub.length() == 0 ? null : commandName);
+        }
         buff.append(format(FUNCTION_HEADER, commandName, sub, functionName, previous_word, commands, flagOptionNames, argOptionNames));
 
         // Generate completion lists for options with a known set of valid values (including java enums)
@@ -761,7 +765,7 @@ public class AutoComplete {
                     "    local currIndex\n" +
                     "    currIndex=$(currentPositionalIndex \"%s\" \"${arg_opts}\" \"${flag_opts}\")\n" +
                     "%s";
-            posParamsFooter = format(POSITIONAL_PARAMS_FOOTER, commandName, paramsCases);
+            posParamsFooter = multiValue ? paramsCases : format(POSITIONAL_PARAMS_FOOTER, commandName, paramsCases);
         }
         // Generate the footer: a default COMPREPLY to fall back to, and the function closing brace.
         buff.append(format(FUNCTION_FOOTER, posParamsFooter));
@@ -827,6 +831,51 @@ public class AutoComplete {
             buff.append(format("%s    fi\n", indent));
         }
         return buff.toString();
+    }
+
+    private static boolean hasMultiValueOption(List<OptionSpec> options) {
+        for (OptionSpec option : options) {
+            if (!option.hidden() && option.arity().min() > 1) { return true; }
+        }
+        return false;
+    }
+
+    // Walk the completed words once. Keep the option name for the existing completion
+    // switch until its last required value, and do not count its values as positionals.
+    private static String generateOptionContext(CommandSpec spec, String subcommand) {
+        StringBuilder buff = new StringBuilder("  local prev_word= currIndex=0 lastValue=0 i=1 word\n");
+        if (subcommand != null) {
+            // Only the first occurrence selects the subcommand. Later occurrences may be values.
+            List<String> names = new ArrayList<String>(spec.names());
+            if (!names.contains(subcommand)) { names.add(subcommand); }
+            buff.append(format("  for ((; i<COMP_CWORD; i++)); do\n" +
+                               "    case ${COMP_WORDS[i]} in %s) ((++i)); break ;; esac\n" +
+                               "  done\n", concat("|", names, null, new SingleQuoteFunction())));
+        }
+        buff.append("  for ((; i<COMP_CWORD; i++)); do\n" +
+                    "    word=${COMP_WORDS[i]}\n");
+        String delimiter = spec.parser().endOfOptionsDelimiter().replace("'", "'\\''");
+        buff.append(format("    if [[ $word == '%s' ]]; then\n", delimiter));
+        buff.append("      currIndex=$((currIndex + COMP_CWORD - i - 1))\n" +
+                    "      prev_word=\n" +
+                    "      break\n" +
+                    "    fi\n");
+        if (spec.parser().allowOptionsAsOptionParameters()) {
+            buff.append("    if (( i <= lastValue )); then continue; fi\n");
+        }
+        buff.append("    case $word in\n");
+        for (OptionSpec option : spec.options()) {
+            if (option.hidden()) { continue; }
+            // Preserve the first completion for options with optional values.
+            int count = option.arity().max() == 0 ? 0 : Math.max(1, option.arity().min());
+            buff.append(format("      %s) lastValue=$((i + %d)) ;;\n",
+                    concat("|", option.names(), null, new SingleQuoteFunction()), count));
+        }
+        return buff.append("      *) if (( i > lastValue )); then ((++currIndex)); fi; continue ;;\n" +
+                           "    esac\n" +
+                           "    prev_word=$word\n" +
+                           "  done\n" +
+                           "  if (( COMP_CWORD > lastValue )); then prev_word=; fi\n").toString();
     }
 
     private static String generateOptionsSwitch(List<OptionSpec> argOptions) {
