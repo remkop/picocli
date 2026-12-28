@@ -448,6 +448,75 @@ public class AutoCompleteTest {
     enum Possibilities { Aaa, Bbb, Ccc };
 
     @Test
+    public void bashCompletesRequiredOptionValues() throws Exception {
+        org.junit.Assume.assumeTrue("requires Bash", new File("/bin/bash").isFile());
+        class App {
+            @Option(names = {"-x", "--values"}, arity = "2", completionCandidates = Candidates.class) String[] values;
+            @Option(names = "--single") String single;
+            @Option(names = "--unit") TimeUnit unit;
+            @Option(names = "--triple", arity = "3") TimeUnit[] triple;
+            @Option(names = "--flag") boolean flag;
+            @Parameters(arity = "0..1") Possibilities item;
+        }
+        CommandLine cmd = new CommandLine(new App());
+        String script = AutoComplete.bash("app", cmd);
+        assertEquals("aaa bbb ccc", bashReply(script, "--values", ""));
+        assertEquals("bbb", bashReply(script, "--values", "aaa", "b"));
+        assertEquals("ccc", bashReply(script, "-x", "aaa", "c"));
+        assertEquals("", bashReply(script, "-x", "aaa", "bbb", "c"));
+        assertEquals("Ccc", bashReply(script, "-x", "aaa", "bbb", "C"));
+        assertEquals("HOURS", bashReply(script, "--values", "--unit", "H"));
+        assertEquals("HOURS", bashReply(script, "--triple", "SECONDS", "MINUTES", "H"));
+        assertEquals("", bashReply(script, "--triple", "SECONDS", "MINUTES", "HOURS", "H"));
+        assertEquals("", bashReply(script, "-x", "--flag", "b"));
+        assertEquals("", bashReply(script, "-x", "--", "b"));
+
+        script = AutoComplete.bash("app", cmd.setAllowOptionsAsOptionParameters(true));
+        assertEquals("aaa", bashReply(script, "--values", "--single", "a"));
+        assertEquals("", bashReply(script, "--single", "-x", "b"));
+        script = AutoComplete.bash("app", cmd.setEndOfOptionsDelimiter("end'args"));
+        assertEquals("", bashReply(script, "-x", "end'args", "a"));
+
+        CommandLine parent = new CommandLine(new BasicExample()).addSubcommand("child", new App(), "ch");
+        script = AutoComplete.bash("app", parent);
+        assertEquals("bbb", bashReply(script, "ch", "-x", "aaa", "b"));
+        assertEquals("bbb", bashReply(script, "ch", "-x", "ch", "b"));
+        assertEquals("bbb", bashReply(script, "child", "-x", "ch", "b"));
+    }
+
+    enum Stage { build, test, release }
+    enum Target { red, green, blue }
+
+    @Test
+    public void bashOptionValueCanMatchSubcommandName() throws Exception {
+        org.junit.Assume.assumeTrue("requires Bash", new File("/bin/bash").isFile());
+        @Command(name = "build", aliases = "b")
+        class Build {
+            @Option(names = {"--stages", "-s"}, arity = "2") Stage[] pair;
+            @Parameters(index = "0", arity = "0..1") Target target;
+        }
+        String script = AutoComplete.bash("app", new CommandLine(new BasicExample()).addSubcommand(new Build()));
+        assertEquals("test", bashReply(script, "build", "--stages", "build", "t"));
+        assertEquals("red", bashReply(script, "build", "--stages", "build", "test", "r"));
+        assertEquals("test", bashReply(script, "b", "-s", "build", "t"));
+    }
+
+    private static String bashReply(String script, String... words) throws Exception {
+        String complete = "COMP_WORDS=(app \"$@\"); COMP_CWORD=$#; COMP_LINE=\"app $*\"\n"
+                + "_complete_app\n"
+                + "echo \"${COMPREPLY[*]}\"\n";
+        List<String> args = new ArrayList<String>(Arrays.asList(
+                "/bin/bash", "--noprofile", "--norc", "-c", script + complete, "app"));
+        args.addAll(Arrays.asList(words));
+        Process process = new ProcessBuilder(args).start();
+        BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+        String result = reader.readLine();
+        reader.close();
+        assertEquals(0, process.waitFor());
+        return result;
+    }
+
+    @Test
     public void testCompleteFindCompletionStartPoint() {
         class App {
             @Option(names = "-x", arity = "2") List<Possibilities> poss;
