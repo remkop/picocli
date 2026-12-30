@@ -901,4 +901,33 @@ public class ArgSplitTest {
         assertEquals("x=y,z=0", app.map.get("a=b=c"));
         assertEquals("x2 y2", app.map.get("d=e=f"));
     }
+
+    @Test
+    public void testTrimQuotesAfterSplitWithQuotedMapKeys() {
+        class Example {
+            @Option(names = "-g", split = ",")
+            Map<String, String> map = new HashMap<String, String>();
+        }
+        Example ex = new Example();
+        new CommandLine(ex).setTrimQuotesAfterSplit(true)
+                .parseArgs("-g", "\"cn=admin,dc=x\"=ADMIN,\"cn=dev,dc=x\"=USER");
+        Map<String, String> expected = new LinkedHashMap<String, String>();
+        expected.put("cn=admin,dc=x", "ADMIN");
+        expected.put("cn=dev,dc=x", "USER");
+        assertEquals(expected, ex.map);
+
+        ex = new Example();
+        new CommandLine(ex).setTrimQuotesAfterSplit(true).parseArgs("-g", "a=\"x,y\",b=z");
+        expected = new LinkedHashMap<String, String>();
+        expected.put("a", "x,y");
+        expected.put("b", "z");
+        assertEquals(expected, ex.map);
+
+        ex = new Example();
+        new CommandLine(ex).setTrimQuotesAfterSplit(true).parseArgs("-g", "\"a=x,y\",b=z");
+        expected = new LinkedHashMap<String, String>();
+        expected.put("a", "x,y");
+        expected.put("b", "z");
+        assertEquals(expected, ex.map);
+    }
 }

@@ -9374,7 +9374,7 @@ public class CommandLine {
                 if (parser.splitQuotedStrings()) {
                     return debug(value.split(splitRegex(), limit), "Split (ignoring quotes)", value);
                 }
-                return debug(splitRespectingQuotedStrings(value, limit, parser, this, splitRegex()), "Split", value);
+                return debug(splitRespectingQuotedStrings(value, limit, parser, this, splitRegex(), typeInfo().isMap()), "Split", value);
             }
             private String[] debug(String[] result, String msg, String value) {
                 Tracer t = CommandLine.tracer();
@@ -9382,7 +9382,7 @@ public class CommandLine {
                 return result;
             }
             // @since 3.7
-            private static String[] splitRespectingQuotedStrings(String value, int limit, ParserSpec parser, ArgSpec argSpec, String splitRegex) {
+            private static String[] splitRespectingQuotedStrings(String value, int limit, ParserSpec parser, ArgSpec argSpec, String splitRegex, boolean mapEntries) {
                 Queue<String> quotedValues = new LinkedList<String>();
                 StringBuilder splittable = new StringBuilder();
                 StringBuilder temp = new StringBuilder();
@@ -9418,7 +9418,8 @@ public class CommandLine {
                 // if value was 'a,b,"c,d",e' -> splittable now contains 'a,b,"",e', and quotedValues contains ['c,d']
                 String[] result = splittable.toString().split(splitRegex, limit);
                 for (int i = 0; i < result.length; i++) {
-                    result[i] = restoreQuotedValues(result[i], quotedValues, parser);
+                    boolean trim = parser.trimQuotesAfterSplit() && (!mapEntries || result[i].equals("\"\""));
+                    result[i] = restoreQuotedValues(result[i], quotedValues, parser, trim);
                 }
                 if (!quotedValues.isEmpty()) {
                     CommandLine.tracer().warn("Unable to respect quotes while splitting value %s for %s (unprocessed remainder: %s)", value, argSpec, quotedValues);
@@ -9427,7 +9428,7 @@ public class CommandLine {
                 return result;
             }
 
-            private static String restoreQuotedValues(String part, Queue<String> quotedValues, ParserSpec parser) {
+            private static String restoreQuotedValues(String part, Queue<String> quotedValues, ParserSpec parser, boolean trimQuotesAfterSplit) {
                 StringBuilder result = new StringBuilder();
                 boolean escaping = false, inQuote = false, skip = false;
                 for (int ch, i = 0; i < part.length(); i += Character.charCount(ch)) {
@@ -9438,7 +9439,7 @@ public class CommandLine {
                             if (!escaping) {
                                 inQuote = !inQuote;
                                 if (!inQuote) { result.append(quotedValues.remove()); }
-                                skip = parser.trimQuotesAfterSplit(); // #2368: remove the quote level that shielded the split
+                                skip = trimQuotesAfterSplit; // #2368: remove the quote level that shielded the split
                             }
                             break;
                         default: escaping = false; break;
@@ -14578,7 +14579,7 @@ public class CommandLine {
         }
 
         private String[] splitKeyValue(ArgSpec argSpec, String value) {
-            String[] keyValue = ArgSpec.splitRespectingQuotedStrings(value, 2, config(), argSpec, "=");
+            String[] keyValue = ArgSpec.splitRespectingQuotedStrings(value, 2, config(), argSpec, "=", false);
 
             // #1214: support for -Dkey map options
             // validation is disabled if `mapFallbackValue` is specified
